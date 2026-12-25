@@ -1,5 +1,6 @@
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS, parseZipLazyMedia, buildPresentation } from '@aiden0z/pptx-renderer';
-import { findDecks, markPlayed, NetworkError, inPreview } from './zenodo.js';
+import { parseTimeline, SlideShow } from './animation.js';
+import { nextDeck, markPlayed, NetworkError, inPreview } from './zenodo.js';
 
 const ROUND_MS = 6 * 60 * 1000;
 const $ = (id) => document.getElementById(id);
@@ -8,7 +9,7 @@ const stage = $('stage');
 const frame = $('frame');
 const slideBox = $('slide');
 
-let viewer, handle, slides = [], pos = 0, deck;
+let viewer, handle, slideShow, slides = [], timelines = [], pos = 0, deck;
 let endsAt = 0, ticker, search, wakeLock, audio, hideTimer;
 let turned = null; // null = Gerätelage, sonst 'landscape' oder 'portrait'
 let fill = false;
@@ -133,24 +134,33 @@ function startTimer() {
 }
 
 /* ---------- Folien ---------- */
-function render(index) {
+// `built`: Folie gleich im Endzustand zeigen (beim Zurückblättern).
+function render(index, built = false) {
   const box = document.createElement('div');
   const next = viewer.renderSlideToContainer(slides[index], box);
   if (!next) throw new Error('Folie nicht darstellbar');
+  slideShow?.finish();
   handle?.dispose();
   handle = next;
   slideBox.replaceChildren(box);
+  slideShow = new SlideShow(box, timelines[index], viewer.slideWidth, viewer.slideHeight);
+  if (built) slideShow.jumpToEnd();
+  else slideShow.begin();
   pos = index;
   $('count').textContent = `${pos + 1} / ${slides.length}`;
-  $('prev').disabled = pos === 0;
-  $('next').disabled = pos === slides.length - 1;
+  updateButtons();
+}
+function updateButtons() {
+  $('prev').disabled = pos === 0 && !slideShow.canUndo;
+  $('next').disabled = pos === slides.length - 1 && !slideShow.canPlay;
 }
 function go(step) {
   if (document.body.dataset.screen !== 'play') return;
   const target = pos + step;
-  if (target >= 0 && target < slides.length) {
+  if (step > 0 ? slideShow.play() : slideShow.undo()) updateButtons();
+  else if (target >= 0 && target < slides.length) {
     try {
-      render(target);
+      render(target, step < 0);
     } catch (e) {
       console.error(e);
     }
@@ -158,9 +168,10 @@ function go(step) {
   wake();
 }
 function closeDeck() {
+  slideShow?.finish();
   handle?.dispose();
   viewer?.destroy();
-  handle = viewer = null;
+  handle = viewer = slideShow = null;
   slideBox.replaceChildren();
 }
 async function openDeck(candidate) {
@@ -169,6 +180,8 @@ async function openDeck(candidate) {
   const presentation = buildPresentation(files, { lazySlides: true });
   viewer = new PptxViewer(document.createElement('div'), { externalMedia: 'block', pdfjs: false });
   viewer.load(presentation);
+  const visible = presentation.slides.filter((s) => !s.hidden);
+  timelines = visible.map((s) => parseTimeline(files.slides.get(s.slidePath)));
   slides = presentation.slides.map((s, i) => (s.hidden ? -1 : i)).filter((i) => i >= 0);
   render(0);
   await Promise.race([handle.ready, new Promise((r) => setTimeout(r, 4000))]);
@@ -202,24 +215,19 @@ async function newRound() {
   $('status').textContent = '';
   show('loading');
   try {
-    const candidates = await findDecks(signal, (t) => ($('status').textContent = t));
-    let ok = false;
-    for (const c of candidates) {
-      if (signal.aborted) return;
+    for (let attempt = 0; ; attempt++) {
+      deck = await nextDeck(signal, (t) => ($('status').textContent = t));
+      markPlayed(deck);
       try {
-        await openDeck(c);
-        deck = c;
-        ok = true;
+        await openDeck(deck);
         break;
       } catch (e) {
         console.error(e);
-        markPlayed(c); // nicht darstellbar, also nicht noch einmal versuchen
+        if (attempt === 2) throw new Error('Diese Präsentationen ließen sich nicht anzeigen.');
       }
     }
+    deck.buffer = null;
     if (signal.aborted) return closeDeck();
-    if (!ok) throw new Error('Diese Präsentationen ließen sich nicht anzeigen.');
-    candidates.forEach((c) => (c.buffer = null));
-    markPlayed(deck);
     credit(deck);
     show('play');
     layout();

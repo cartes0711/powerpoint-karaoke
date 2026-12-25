@@ -3,8 +3,9 @@ import { createServer } from 'node:http';
 import { readFileSync, statSync, existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 mkdirSync('test/shots', { recursive: true });
+const LISTE = JSON.parse(readFileSync('test/fx/auswahl.json'));
 const T = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
-const srv = createServer((q, r) => { if (q.url === '/vorschau') return r.writeHead(200, { 'content-type': 'text/html' }).end('<iframe sandbox="allow-scripts" style="width:900px;height:600px" src="/gesperrt"></iframe>'); if (q.url === '/gesperrt') return r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self' 'unsafe-inline' data: blob:" }).end(readFileSync('dist-einzeldatei/powerpoint-karaoke.html')); const f = 'dist' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': T[f.split('.').pop()] }); r.end(readFileSync(f)); }).listen(8123);
+const srv = createServer((q, r) => { if (q.url === '/vorschau') return r.writeHead(200, { 'content-type': 'text/html' }).end('<iframe sandbox="allow-scripts" style="width:900px;height:600px" src="/gesperrt"></iframe>'); if (q.url === '/gesperrt') return r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self' 'unsafe-inline' data: blob:" }).end(readFileSync('test/bau/dist-einzeldatei/powerpoint-karaoke.html')); const f = 'test/bau/dist' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': T[f.split('.').pop()] }); r.end(readFileSync(f)); }).listen(8123);
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
 let ok = 0, bad = 0; const check = (n, c, extra = '') => { c ? ok++ : bad++; console.log(c ? 'ok  ' : 'FAIL', n, c ? '' : extra); };
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
@@ -14,12 +15,12 @@ async function open(names, opt = {}, mode = 'ok') {
   await p.clock.install();
   await p.route('https://zenodo.org/**', (r) => { const u = r.request().url();
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: H });
-    if (mode === 'offline') return r.abort(); if (mode === 'wackelt' && !u.includes('/files/') && !full.wackel) { full.wackel = 1; return r.abort(); }
-    if (u.includes('/files/')) { const n = u.match(/files\/(\w+)/)[1]; const d = readFileSync(`test/fx/${n}.pptx`); const g = r.request().headers().range;
-      if (g) { const s = +g.match(/\d+/)[0]; return r.fulfill({ status: 206, headers: H, body: d.subarray(s) }); } full.push(n); return r.fulfill({ status: 200, headers: H, body: d }); }
-    (full.queries ||= []).push(new URL(u).searchParams.get('q'));
-    if (mode === '429') return r.fulfill({ status: 429, headers: H, body: '{}' });
-    return r.fulfill({ status: 200, headers: H, json: { hits: { total: names.length, hits: names.map((n, i) => ({ id: i, metadata: { title: `Titel ${n}`, access_right: 'open', ...(n === 'deutsch' ? {} : { language: 'deu' }), license: { id: n === 'logo' ? 'cc-by-4.0' : 'cc-by-4.0' }, creators: [{ name: 'Muster, A.' }] }, files: [{ key: `${n}.pptx`, size: Math.max(statSync(`test/fx/${n}.pptx`).size), links: { self: `https://zenodo.org/api/records/${i}/files/${n}/content` } }] })) } } }); });
+    if (mode === 'offline') return r.abort(); if (mode === 'wackelt' && !full.wackel) { full.wackel = 1; return r.abort(); }
+    if (mode === '429') return r.fulfill({ status: 429, headers: H, body: '' });
+    const n = u.match(/files\/(\w+)/)[1]; full.push(n); if (n === 'weg') return r.fulfill({ status: 404, headers: H, body: '' });
+    return r.fulfill({ status: 200, headers: H, body: readFileSync(`test/fx/${n}.pptx`) }); });
+  // Alles außer `names` gilt als schon gespielt.
+  await p.addInitScript((urls) => localStorage.getItem('karaoke-gespielt') || localStorage.setItem('karaoke-gespielt', JSON.stringify(urls)), LISTE.filter((d) => !names.includes(d.title.slice(6))).map((d) => d.url));
   await p.goto('http://localhost:8123/'); return { p, errs, full, ctx };
 }
 const scr = (p) => p.evaluate(() => document.body.dataset.screen);
@@ -27,9 +28,12 @@ const start = async (p) => { await p.click('#go'); const pump = setInterval(() =
 const rect = (p) => p.evaluate(() => { const r = document.getElementById('slide').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); });
 const V = { iphoneQ: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, iphoneH: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, ipad: { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }, pc: { viewport: { width: 1440, height: 900 } } };
 try {
-{ const { p, errs, full } = await open(['text', 'bilder', 'logo', 'kurz'], V.pc); await p.screenshot({ path: 'test/shots/pc-start.png' }); await start(p);
+{ const { DOMParser } = await import('@xmldom/xmldom'); globalThis.DOMParser = DOMParser; const { analyse } = await import('../src/score.js'); const { parsePath } = await import('../src/animation.js'); const m = (n, l = true) => analyse(readFileSync(`test/fx/${n}.pptx`), l);
+  const [bilder, logo, vier, kurz, en, de] = [await m('bilder'), await m('logo'), await m('vierdrei'), await m('kurz'), await m('englisch'), await m('deutsch', false)];
+  check('Vollbilder zählen ganz', bilder?.share > 0.98, bilder); check('wiederholter Hintergrund zählt nicht', logo === null || logo.share === 0, logo); check('kleine Bilder zählen anteilig', vier?.share > 0.05 && vier.share < 0.15, vier); check('zu kurz', kurz === null); check('Englisch aussortiert', en === null); check('Deutsch ohne Sprachangabe erkannt', de !== null); check('Pfad gelesen', JSON.stringify(parsePath('M 0 0 L 0.25 -.5 E')) === '[[0,0],[0.25,-0.5]]'); }
+{ const { p, errs, full } = await open(['text', 'bilder', 'logo'], V.pc); await p.screenshot({ path: 'test/shots/pc-start.png' }); await start(p);
   check('Runde läuft', await scr(p) === 'play', await p.textContent('#error')); check('bildlastige Datei gewinnt', await p.textContent('#source') === 'Titel bilder', await p.textContent('#source'));
-  check('zu kurze Datei nicht geladen', !full.includes('kurz')); check('Vollbild aktiv', await p.evaluate(() => !!document.fullscreenElement));
+  check('nur eine Datei geladen', full.length === 1, full); check('Vollbild aktiv', await p.evaluate(() => !!document.fullscreenElement));
   check('Zähler 1/9', await p.textContent('#count') === '1 / 9'); await p.mouse.click(700, 450); check('Klick blättert', await p.textContent('#count') === '2 / 9');
   await p.keyboard.press('ArrowLeft'); check('Pfeil zurück', await p.textContent('#count') === '1 / 9'); await p.click('#next'); check('Button Weiter', await p.textContent('#count') === '2 / 9'); await p.click('#prev'); check('Button Zurück', await p.textContent('#count') === '1 / 9'); check('Zurück am Anfang gesperrt', await p.isDisabled('#prev'));
   for (let i = 0; i < 12; i++) await p.keyboard.press(' '); check('endet auf letzter Folie', await p.textContent('#count') === '9 / 9', await p.textContent('#count'));
@@ -45,15 +49,19 @@ try {
   await p.touchscreen.tap(195, 420); check('Tippen gedreht', await p.textContent('#count') === '2 / 9'); await p.tap('#turn'); await p.waitForTimeout(200); r = await rect(p); check('zurück hochkant', r[2] === 390 && r[3] < 230, r);
   await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(200); check('Gerät drehen: Folie passt sich an', (await rect(p))[3] === 390); check('Folie bleibt', await p.textContent('#count') === '2 / 9'); check('keine Fehler', !errs.length, errs.join('|')); }
 { const { p } = await open(['vierdrei'], V.ipad); await start(p); check('iPad hochkant 4:3', (await rect(p))[2] === 1024, await rect(p)); await p.waitForTimeout(500); await p.screenshot({ path: 'test/shots/ipad.png' }); await p.click('#quit'); check('Beenden', await scr(p) === 'start'); }
-{ const { p } = await open([], V.pc, 'offline'); await start(p); check('offline-Meldung', /nicht erreichbar/.test(await p.textContent('#error'))); }
+{ const { p } = await open(['bilder'], V.pc, 'offline'); await start(p); check('offline-Meldung', /nicht erreichbar/.test(await p.textContent('#error'))); }
 { const { p } = await open(['bilder'], V.pc, 'wackelt'); await p.click('#go'); for (let i = 0; i < 20 && await scr(p) === 'loading'; i++) { await p.clock.runFor(500); await p.waitForTimeout(150); } check('kurzer Netzaussetzer wird überbrückt', await scr(p) === 'play', await p.textContent('#error')); }
 { const p = await b.newPage(); await p.goto('http://localhost:8123/vorschau'); const f = p.frames().at(-1); await f.click('#go'); await f.waitForFunction(() => document.body.dataset.screen === 'error', null, { timeout: 15000 }); const m = await f.textContent('#error'); check('Vorschau-Sperre wird erklärt', /Vorschau/.test(m) && /Safari oder Chrome/.test(m), m); await p.screenshot({ path: 'test/shots/vorschau.png' }); }
-{ const { p, full } = await open(['englisch', 'deutsch'], V.pc); await start(p); check('englischer Foliensatz trotz falscher Sprachangabe aussortiert', await p.textContent('#source') === 'Titel deutsch', await p.textContent('#source') + await p.textContent('#error')); check('Suche fragt nach Deutsch', /language:deu/.test(full.queries?.[0]), full.queries?.[0]); }
-{ const { p } = await open(['englisch'], V.pc); await start(p); check('nur Englisch gefunden: keine Runde', await scr(p) === 'error'); }
+{ const { p } = await open(['weg', 'bilder'], V.pc); await start(p); check('fehlende Datei wird übersprungen', await p.textContent('#source') === 'Titel bilder', await p.textContent('#error')); }
+{ const { p } = await open([], V.pc); await start(p); check('alles gespielt: beginnt von vorn', await scr(p) === 'play'); }
+{ const { p, errs } = await open(['anim'], V.pc); await start(p); const st = () => p.evaluate(() => { const v = (e) => e && getComputedStyle(e).visibility === 'visible'; const s = [...document.querySelectorAll('#slide [data-spid]')]; const para = [...s[2].querySelectorAll('[data-absatz]')]; return [v(s[0]), v(s[1]), v(para[0]), v(para[1]), s[1].style.translate].join(); });
+  const next = async () => { await p.keyboard.press('ArrowRight'); const a = await p.evaluate(() => document.getAnimations().filter((x) => x.effect.target?.closest('#slide')).length); return [await st(), a]; };
+  check('Titel erscheint automatisch', await st() === 'true,false,false,false,', await st()); let r = await next(); check('Klick 1: Bild fliegt ein', r[0] === 'true,true,false,false,' && r[1] === 1, r); r = await next(); check('Klick 2: erster Absatz', r[0] === 'true,true,true,false,', r); r = await next(); check('Klick 3: zweiter Absatz', r[0] === 'true,true,true,true,', r);
+  r = await next(); check('Klick 4: Bild wandert', /320px/.test(r[0]), r); check('Zähler bleibt', await p.textContent('#count') === '1 / 7'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); check('Zurück holt Schritt zurück', /true,true,true,true,320px/.test(await st()), await st());
+  await next(); await next(); check('danach nächste Folie', await p.textContent('#count') === '2 / 7'); await p.keyboard.press('ArrowLeft'); check('zurück: Folie fertig aufgebaut', /^true,false,true,true/.test(await st()) && await p.textContent('#count') === '1 / 7', await st()); check('keine Fehler', !errs.length, errs.join('|')); }
 // Nachbau des Claude-Vorschaufensters: fetch läuft über postMessage, ein AbortSignal lässt sich dabei nicht übertragen.
 for (const antwort of [true, false]) { const { p } = await open(['bilder', 'text']); await p.addInitScript((antwort) => { const echt = window.fetch.bind(window); window.fetch = async (u, o) => { structuredClone([u, o]); if (!antwort) throw new Error('Host not allowed'); return echt(u, o); }; }, antwort); await p.reload(); await start(p); const m = await p.textContent('#error');
   if (antwort) check('Claude-Vorschau mit Netz: Runde startet', await scr(p) === 'play', m); else check('Claude-Vorschau ohne Netz: Anleitung', /Vorschau/.test(m) && /Safari oder Chrome/.test(m), m); }
-{ const { p } = await open([], V.pc, '429'); await start(p); check('Limit-Meldung', /zu viele/.test(await p.textContent('#error'))); }
-{ const { p } = await open(['kurz'], V.pc); await start(p); check('nichts Passendes', /keine passende deutsch/.test(await p.textContent('#error'))); }
+{ const { p } = await open(['bilder'], V.pc, '429'); await start(p); check('Limit-Meldung', /zu viele/.test(await p.textContent('#error'))); }
 } catch (e) { bad++; console.log(e); }
 console.log(ok, 'ok', bad, 'Fehler'); await b.close(); srv.close();

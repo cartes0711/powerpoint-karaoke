@@ -2,7 +2,6 @@
   "name": "karaoke",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -10,11 +9,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@aiden0z/pptx-renderer": "^1.4.0",
+    "@aiden0z/pptx-renderer": "1.4.0",
     "esbuild": "^0.28.2",
     "jszip": "^3.10.2"
   },
   "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12",
     "pptxgenjs": "^4.0.1"
-  }
+  },
+  "type": "module",
+  "private": true
 }

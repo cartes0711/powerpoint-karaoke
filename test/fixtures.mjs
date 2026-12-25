@@ -18,3 +18,19 @@ await make('vierdrei', 8, (s, i, p) => { s.addText(`4:3 Folie ${i + 1}`, { x: 1,
 const mitText = (t) => (s, i) => { s.addImage({ data: imgs[i], x: 0, y: 0, w: 13.33, h: 7.5 }); s.addText(t, { x: 1, y: 3, w: 11, h: 1.5, fontSize: 30 }); };
 await make('englisch', 9, mitText('This is the story of how we work with data and what it means for the people in our team'));
 await make('deutsch', 8, (s, i) => { mitText('Das ist die Geschichte, wie wir mit Daten arbeiten und was sie für die Menschen in der Stadt bedeutet')(s, i); s.addText('und '.repeat(30), { x: 1, y: 5, w: 10, h: 1 }); });
+
+// Foliensatz mit Animationen: Titel automatisch, Bild per Klick, zwei Absätze, Bewegung, Ausgang
+import JSZip from 'jszip';
+import { readFileSync, writeFileSync } from 'node:fs';
+await make('anim', 7, (s, i) => { s.addText('Titel', { x: 1, y: .3, w: 6, h: 1, fontSize: 40 }); s.addImage({ data: imgs[i], x: 1, y: 2, w: 5, h: 3 }); s.addText([{ text: 'Erster Punkt', options: { breakLine: true } }, { text: 'Zweiter Punkt' }], { x: 7, y: 2, w: 5, h: 3, fontSize: 28 }); });
+const zip = await JSZip.loadAsync(readFileSync('test/fx/anim.pptx'));
+let x = await zip.file('ppt/slides/slide1.xml').async('string');
+const ids = [...x.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]).slice(-3);
+const eff = (node, cls, id, sub, spid, para, extra = '') => `<p:par><p:cTn presetID="${id}" presetClass="${cls}" presetSubtype="${sub}" fill="hold" nodeType="${node}"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${extra || `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn dur="500"/><p:tgtEl><p:spTgt spid="${spid}">${para === null ? '' : `<p:txEl><p:pRg st="${para}" end="${para}"/></p:txEl>`}</p:spTgt></p:tgtEl></p:cBhvr></p:animEffect>`}</p:childTnLst></p:cTn></p:par>`;
+const click = (...e) => `<p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>${e.join('')}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+const move = `<p:animMotion origin="layout" path="M 0 0 L 0.25 0 E"><p:cBhvr><p:cTn dur="1000"/><p:tgtEl><p:spTgt spid="${ids[1]}"/></p:tgtEl></p:cBhvr></p:animMotion>`;
+const timing = `<p:timing><p:tnLst><p:par><p:cTn nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${click(eff('afterEffect', 'entr', 10, 0, ids[0], null))}${click(eff('clickEffect', 'entr', 2, 8, ids[1], null))}${click(eff('clickEffect', 'entr', 22, 8, ids[2], 0))}${click(eff('clickEffect', 'entr', 1, 0, ids[2], 1))}${click(eff('clickEffect', 'path', 63, 0, ids[1], null, move))}${click(eff('clickEffect', 'exit', 10, 0, ids[1], null))}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+zip.file('ppt/slides/slide1.xml', x.replace('</p:sld>', timing + '</p:sld>'));
+writeFileSync('test/fx/anim.pptx', await zip.generateAsync({ type: 'nodebuffer' }));
+const share = { bilder: 0.9, anim: 0.6, weg: 0.95, vierdrei: 0.45, logo: 0.35, text: 0.1 };
+writeFileSync('test/fx/auswahl.json', JSON.stringify(Object.entries(share).map(([n, s], i) => ({ url: `https://zenodo.org/api/records/${i}/files/${n}/content`, title: `Titel ${n}`, authors: 'Muster, A.', license: 'cc-by-4.0', page: `https://zenodo.org/records/${i}`, share: s }))));
