@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src data: blob:; font-src data: blob:; connect-src 'self' https://zenodo.org data: blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>PowerPoint-Karaoke</title>
+<meta name="description" content="Sechs Minuten, eine fremde Präsentation, null Vorbereitung.">
+<meta name="theme-color" content="#14110f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Karaoke">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=e36512ae10">
+</head>
+<body data-screen="start">
+<main id="stage"><div id="frame">
+  <section class="panel" data-for="start">
+    <h1>PowerPoint-Karaoke</h1>
+    <p>Du hältst einen Vortrag zu Folien, die du noch nie gesehen hast. Sechs Minuten lang.</p>
+    <button id="go" class="big">Runde starten</button>
+    <p id="hint" hidden>Für echtes Vollbild auf dem iPhone: In Safari auf <b>Teilen</b> tippen, <b>Zum Home-Bildschirm</b> wählen und die App von dort öffnen.</p>
+  </section>
+  <section class="panel" data-for="loading">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="status" role="status"></p>
+    <button id="cancel">Abbrechen</button>
+  </section>
+  <section class="panel" data-for="error">
+    <h2>Das hat nicht geklappt</h2>
+    <p id="error" role="alert"></p>
+    <button id="retry" class="big">Noch einmal suchen</button>
+    <button id="home2">Startseite</button>
+  </section>
+  <section id="show">
+    <div id="slide" inert></div>
+    <div id="touch" aria-hidden="true"></div>
+    <div id="top"><button id="quit">Beenden</button><output id="timer" aria-live="off">06:00</output>
+      <div class="group"><button id="fill">Füllen</button><button id="turn">Querformat</button><button id="full">Vollbild</button></div></div>
+    <div id="bottom"><button id="prev">Zurück</button><span id="count"></span><button id="next">Weiter</button></div>
+  </section>
+  <section class="panel veil" data-for="over">
+    <h2>Zeit abgelaufen</h2>
+    <button id="again" class="big">Neue Präsentation</button>
+    <button id="home">Startseite</button>
+    <p class="credit">Folien: <a id="source" target="_blank" rel="noopener noreferrer"></a><br><span id="credit"></span></p>
+  </section>
+</div></main>
+<script src="app.js?v=e36512ae10"></script>
+</body>
+</html>

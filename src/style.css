@@ -1,0 +1,51 @@
+:root{--bg:#14110f;--fg:#fbf4ea;--dim:#c3b7a8;--hot:#ff5a36;--pill:#14110fd9;
+ --safe:max(env(safe-area-inset-top),env(safe-area-inset-right),env(safe-area-inset-bottom),env(safe-area-inset-left))}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden;overscroll-behavior:none;
+ font:500 17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+#stage{position:fixed;inset:0;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#frame{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden}
+button{font:inherit;font-weight:650;color:var(--fg);background:var(--pill);border:1px solid #ffffff38;border-radius:12px;
+ min-height:46px;padding:0 16px;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+button:hover{background:#3a312a}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.big{background:var(--hot);color:#1b0a04;border:0;font-size:21px;min-height:60px;padding:0 30px;border-radius:16px}
+.big:hover{background:#ff7a5c}
+.panel{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;
+ padding:calc(var(--safe) + 20px);overflow:auto}
+.panel p{margin:0;max-width:34ch;color:var(--dim)}
+h1,h2{margin:0;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(34px,8vmin,76px)}h2{font-size:clamp(30px,7vmin,60px)}
+#hint{font-size:15px;border-top:1px solid #ffffff26;padding-top:16px}
+body[data-screen=start] [data-for=start],body[data-screen=loading] [data-for=loading],
+body[data-screen=error] [data-for=error],body[data-screen=over] [data-for=over]{display:flex}
+.veil{background:#14110fe0}
+.credit{font-size:14px;overflow-wrap:anywhere;user-select:text}.credit a{color:var(--fg)}
+.spinner{width:54px;height:54px;border-radius:50%;border:5px solid #ffffff2b;border-top-color:var(--hot);animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(1turn)}}
+#show{display:none;position:absolute;inset:0;background:#000}
+body[data-screen=play] #show,body[data-screen=over] #show{display:block}
+#slide{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff;color:#000;font:16px/1.2 Arial,sans-serif}
+#touch{position:absolute;inset:0;cursor:pointer}
+#top,#bottom{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;pointer-events:none}
+#top>*,#bottom>*,.group>*{pointer-events:auto}
+#top{top:0;padding-top:calc(var(--safe) + 10px)}#bottom{bottom:0;padding-bottom:calc(var(--safe) + 10px);justify-content:center}
+[data-shape=landscape] #top,[data-shape=landscape] #bottom{padding:12px calc(var(--safe) + 12px)}
+.group{display:flex;gap:8px;justify-content:flex-end}
+[data-shape=portrait] #top button{padding:0 12px}
+#timer{margin-right:auto;font-variant-numeric:tabular-nums;font-size:24px;font-weight:750;background:var(--pill);padding:5px 14px;border-radius:12px;pointer-events:none}
+#timer.urgent{background:var(--hot);color:#1b0a04}
+#count{font-variant-numeric:tabular-nums;background:var(--pill);padding:9px 14px;border-radius:12px;min-width:84px;text-align:center;pointer-events:none}
+button,#count{transition:opacity .25s}
+/* Im Querformat blenden sich die Bedienelemente aus, damit die Folie den ganzen Bildschirm hat. */
+[data-shape=landscape].idle #show button:not(:focus-visible){opacity:0;pointer-events:none}
+[data-shape=landscape].idle #count{opacity:0}
+[data-shape=landscape].idle #timer{opacity:.75}
+/* Im Hochformat ist über und unter der Folie Platz: große Uhr oben, große Knöpfe unten. */
+[data-shape=portrait] #fill{display:none}
+[data-shape=portrait] #show{background:var(--bg)}
+[data-shape=portrait] #timer{position:absolute;left:50%;translate:-50% 0;margin:0;top:calc(var(--safe) + 72px);font-size:56px;line-height:1.1;background:none}
+[data-shape=portrait] #timer.urgent{color:var(--hot)}
+[data-shape=portrait] #bottom button{flex:1;min-height:64px;font-size:19px}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:4s}button,#count{transition:none}}

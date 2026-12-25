@@ -1,0 +1,20 @@
+import P from 'pptxgenjs';
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { mkdirSync } from 'node:fs';
+mkdirSync('test/fx', { recursive: true });
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const pg = await b.newPage({ viewport: { width: 1280, height: 720 } });
+const photo = async (i) => { await pg.setContent(`<body style="margin:0;height:720px;background:repeating-conic-gradient(from ${i*20}deg,hsl(${i*40} 80% 55%) 0 10deg,hsl(${i*40+60} 80% 40%) 0 20deg)">`);
+  return 'image/png;base64,' + (await pg.screenshot()).toString('base64'); };
+const imgs = []; for (let i = 0; i < 9; i++) imgs.push(await photo(i));
+await b.close();
+const make = async (name, n, f, layout = 'LAYOUT_WIDE') => { const p = new P(); p.layout = layout; for (let i = 0; i < n; i++) f(p.addSlide(), i, p); await p.writeFile({ fileName: `test/fx/${name}.pptx` }); };
+await make('bilder', 9, (s, i) => { s.addImage({ data: imgs[i], x: 0, y: 0, w: 13.33, h: 7.5 }); s.addText(`Bildfolie ${i + 1}`, { x: 1, y: 3, w: 11, h: 1.2, fontSize: 60, bold: true, color: 'FFFFFF', align: 'center' }); });
+await make('text', 9, (s, i) => { s.addText(('Viel Text auf Folie ' + i + ' ').repeat(40), { x: 0.5, y: 0.5, w: 12, h: 6.5, fontSize: 14 }); s.addImage({ data: imgs[i], x: 12, y: 0.1, w: 1, h: 0.6 }); });
+await make('logo', 9, (s, i) => { s.addImage({ data: imgs[0], x: 0, y: 0, w: 13.33, h: 7.5 }); s.addText('Text '.repeat(60), { x: 1, y: 1, w: 10, h: 5 }); });
+await make('kurz', 3, (s, i) => s.addImage({ data: imgs[i], x: 0, y: 0, w: 13, h: 7 }));
+await make('vierdrei', 8, (s, i, p) => { s.addText(`4:3 Folie ${i + 1}`, { x: 1, y: 1, w: 8, h: 1, fontSize: 40 }); s.addChart(p.ChartType.bar, [{ name: 'A', labels: ['a', 'b', 'c'], values: [1, 3, 2] }], { x: 1, y: 2.2, w: 8, h: 4 }); s.addImage({ data: imgs[i], x: 6, y: .2, w: 3, h: 1.7 }); }, 'LAYOUT_4x3');
+
+const mitText = (t) => (s, i) => { s.addImage({ data: imgs[i], x: 0, y: 0, w: 13.33, h: 7.5 }); s.addText(t, { x: 1, y: 3, w: 11, h: 1.5, fontSize: 30 }); };
+await make('englisch', 9, mitText('This is the story of how we work with data and what it means for the people in our team'));
+await make('deutsch', 8, (s, i) => { mitText('Das ist die Geschichte, wie wir mit Daten arbeiten und was sie für die Menschen in der Stadt bedeutet')(s, i); s.addText('und '.repeat(30), { x: 1, y: 5, w: 10, h: 1 }); });

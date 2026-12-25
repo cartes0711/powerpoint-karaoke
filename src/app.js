@@ -1,0 +1,305 @@
+import { PptxViewer, RECOMMENDED_ZIP_LIMITS, parseZipLazyMedia, buildPresentation } from '@aiden0z/pptx-renderer';
+import { findDecks, markPlayed, NetworkError, inPreview } from './zenodo.js';
+
+const ROUND_MS = 6 * 60 * 1000;
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const stage = $('stage');
+const frame = $('frame');
+const slideBox = $('slide');
+
+let viewer, handle, slides = [], pos = 0, deck;
+let endsAt = 0, ticker, search, wakeLock, audio, hideTimer;
+let turned = null; // null = Gerätelage, sonst 'landscape' oder 'portrait'
+let fill = false;
+
+const show = (name) => (document.body.dataset.screen = name);
+
+/* ---------- Vollbild und Ausrichtung ---------- */
+const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+
+async function enterFullscreen() {
+  if (!canFullscreen || isFullscreen()) return;
+  try {
+    await (root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen());
+  } catch {
+    /* Abgelehnt: Die App füllt weiterhin das ganze Fenster. */
+  }
+}
+function leaveFullscreen() {
+  if (isFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+}
+
+function layout() {
+  const { width, height } = stage.getBoundingClientRect();
+  if (!width || !height) return;
+  const natural = width >= height ? 'landscape' : 'portrait';
+  const rotated = turned !== null && turned !== natural;
+  const w = rotated ? height : width;
+  const h = rotated ? width : height;
+  frame.style.width = `${w}px`;
+  frame.style.height = `${h}px`;
+  frame.style.transform = rotated ? `translate(${width}px, 0) rotate(90deg)` : 'none';
+  const shape = w >= h ? 'landscape' : 'portrait';
+  frame.dataset.shape = shape;
+  frame.dataset.rotated = rotated;
+  $('turn').textContent = shape === 'portrait' ? 'Querformat' : 'Hochformat';
+  if (viewer?.slideWidth) {
+    const sx = w / viewer.slideWidth;
+    const sy = h / viewer.slideHeight;
+    const scale = fill && shape === 'landscape' ? Math.max(sx, sy) : Math.min(sx, sy);
+    slideBox.style.width = `${viewer.slideWidth}px`;
+    slideBox.style.height = `${viewer.slideHeight}px`;
+    slideBox.style.transform = `translate(${(w - viewer.slideWidth * scale) / 2}px, ${(h - viewer.slideHeight * scale) / 2}px) scale(${scale})`;
+  }
+}
+
+async function toggleTurn() {
+  if (turned) {
+    turned = null;
+    screen.orientation?.unlock?.();
+    return layout();
+  }
+  turned = frame.dataset.shape === 'portrait' ? 'landscape' : 'portrait';
+  await enterFullscreen();
+  try {
+    await screen.orientation.lock(turned);
+  } catch {
+    /* Sperren nicht möglich (z. B. Safari): layout() dreht die Fläche selbst. */
+  }
+  layout();
+}
+
+/* ---------- Ton und Bildschirmsperre ---------- */
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+  } catch {
+    /* Ohne Ton bleibt die sichtbare Meldung. */
+  }
+}
+async function gong() {
+  if (!audio) return;
+  try {
+    await audio.resume();
+  } catch {
+    return;
+  }
+  [0, 0.45, 0.9].forEach((delay, i) => {
+    const t = audio.currentTime + delay;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = i === 2 ? 440 : 880;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.6, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + (i === 2 ? 1.4 : 0.35));
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + 1.5);
+  });
+}
+async function keepAwake() {
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+  } catch {
+    wakeLock = null;
+  }
+}
+
+/* ---------- Countdown ---------- */
+function tick() {
+  const left = Math.max(0, endsAt - Date.now());
+  const s = Math.ceil(left / 1000);
+  $('timer').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  $('timer').classList.toggle('urgent', s <= 30);
+  if (left === 0) {
+    clearInterval(ticker);
+    gong();
+    wakeLock?.release?.();
+    show('over');
+    $('again').focus({ preventScroll: true });
+  }
+}
+function startTimer() {
+  clearInterval(ticker);
+  endsAt = Date.now() + ROUND_MS;
+  tick();
+  ticker = setInterval(tick, 200);
+}
+
+/* ---------- Folien ---------- */
+function render(index) {
+  const box = document.createElement('div');
+  const next = viewer.renderSlideToContainer(slides[index], box);
+  if (!next) throw new Error('Folie nicht darstellbar');
+  handle?.dispose();
+  handle = next;
+  slideBox.replaceChildren(box);
+  pos = index;
+  $('count').textContent = `${pos + 1} / ${slides.length}`;
+  $('prev').disabled = pos === 0;
+  $('next').disabled = pos === slides.length - 1;
+}
+function go(step) {
+  if (document.body.dataset.screen !== 'play') return;
+  const target = pos + step;
+  if (target >= 0 && target < slides.length) {
+    try {
+      render(target);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  wake();
+}
+function closeDeck() {
+  handle?.dispose();
+  viewer?.destroy();
+  handle = viewer = null;
+  slideBox.replaceChildren();
+}
+async function openDeck(candidate) {
+  closeDeck();
+  const files = await parseZipLazyMedia(candidate.buffer, RECOMMENDED_ZIP_LIMITS);
+  const presentation = buildPresentation(files, { lazySlides: true });
+  viewer = new PptxViewer(document.createElement('div'), { externalMedia: 'block', pdfjs: false });
+  viewer.load(presentation);
+  slides = presentation.slides.map((s, i) => (s.hidden ? -1 : i)).filter((i) => i >= 0);
+  render(0);
+  await Promise.race([handle.ready, new Promise((r) => setTimeout(r, 4000))]);
+}
+
+function credit(d) {
+  $('source').href = d.page;
+  $('source').textContent = d.title;
+  $('credit').textContent = [d.authors, d.license.toUpperCase()].filter(Boolean).join(' · ');
+}
+
+// Vorschaufenster (z. B. in Chat-Apps) verbieten oft jeden Internetzugriff.
+let blocked = false;
+document.addEventListener('securitypolicyviolation', (e) => {
+  if (e.blockedURI.startsWith('https://zenodo.org')) blocked = true;
+});
+function explain(e) {
+  if (blocked || inPreview) return 'Dieses Vorschaufenster lässt die Online-Suche nicht zu. Lade die Datei über das Pfeil-Symbol herunter und öffne sie in Safari oder Chrome.';
+  if (navigator.onLine === false) return 'Du bist offline. Die App braucht Internet für die Suche.';
+  if (e instanceof NetworkError) return `Zenodo ist gerade nicht erreichbar. Prüfe deine Internetverbindung oder versuch es gleich noch einmal. (${e.message})`;
+  return e.message;
+}
+
+async function newRound() {
+  search?.abort();
+  search = new AbortController();
+  const { signal } = search;
+  clearInterval(ticker);
+  unlockAudio();
+  enterFullscreen();
+  $('status').textContent = '';
+  show('loading');
+  try {
+    const candidates = await findDecks(signal, (t) => ($('status').textContent = t));
+    let ok = false;
+    for (const c of candidates) {
+      if (signal.aborted) return;
+      try {
+        await openDeck(c);
+        deck = c;
+        ok = true;
+        break;
+      } catch (e) {
+        console.error(e);
+        markPlayed(c); // nicht darstellbar, also nicht noch einmal versuchen
+      }
+    }
+    if (signal.aborted) return closeDeck();
+    if (!ok) throw new Error('Diese Präsentationen ließen sich nicht anzeigen.');
+    candidates.forEach((c) => (c.buffer = null));
+    markPlayed(deck);
+    credit(deck);
+    show('play');
+    layout();
+    startTimer();
+    keepAwake();
+    wake();
+  } catch (e) {
+    if (signal.aborted) return;
+    console.error(e);
+    $('error').textContent = explain(e);
+    show('error');
+  }
+}
+function quit() {
+  search?.abort();
+  clearInterval(ticker);
+  wakeLock?.release?.();
+  closeDeck();
+  turned = null;
+  screen.orientation?.unlock?.();
+  leaveFullscreen();
+  show('start');
+}
+
+/* ---------- Bedienung ---------- */
+function wake() {
+  frame.classList.remove('idle');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => frame.classList.add('idle'), 3500);
+}
+let down = null;
+$('touch').addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+$('touch').addEventListener('pointerup', (e) => {
+  if (!down) return;
+  // In der gedrehten Fläche entspricht "waagerecht" der senkrechten Bildschirmachse.
+  const dx = frame.dataset.rotated === 'true' ? e.clientY - down.y : e.clientX - down.x;
+  down = null;
+  go(dx > 50 ? -1 : 1);
+});
+$('touch').addEventListener('pointercancel', () => (down = null));
+stage.addEventListener('pointermove', wake);
+$('prev').onclick = () => go(-1);
+$('next').onclick = () => go(1);
+$('turn').onclick = () => { toggleTurn(); wake(); };
+$('fill').onclick = () => {
+  fill = !fill;
+  $('fill').textContent = fill ? 'Einpassen' : 'Füllen';
+  layout();
+  wake();
+};
+$('full').onclick = () => { isFullscreen() ? leaveFullscreen() : enterFullscreen(); wake(); };
+$('quit').onclick = quit;
+$('cancel').onclick = quit;
+for (const id of ['go', 'again', 'retry']) $(id).onclick = newRound;
+$('home').onclick = quit;
+$('home2').onclick = quit;
+
+// Nach einem Mausklick den Fokus lösen, damit die Leertaste wieder blättert.
+$('show').addEventListener('click', (e) => e.detail && document.activeElement?.blur());
+
+addEventListener('keydown', (e) => {
+  if (document.body.dataset.screen !== 'play') return;
+  const onButton = e.target instanceof HTMLButtonElement;
+  if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(e.key) || (e.key === ' ' && !onButton)) go(1);
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) go(-1);
+  else return;
+  e.preventDefault();
+});
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange'])
+  document.addEventListener(ev, () => {
+    $('full').textContent = isFullscreen() ? 'Vollbild aus' : 'Vollbild';
+    if (!isFullscreen() && canFullscreen) turned = null;
+    layout();
+  });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && document.body.dataset.screen === 'play') keepAwake();
+});
+new ResizeObserver(layout).observe(stage);
+
+$('full').hidden = !canFullscreen;
+$('turn').hidden = !matchMedia('(any-pointer: coarse)').matches; // am Computer dreht niemand den Bildschirm
+$('hint').hidden = canFullscreen || installed;
+layout();
