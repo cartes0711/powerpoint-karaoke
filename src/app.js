@@ -1,5 +1,6 @@
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS, parseZipLazyMedia, buildPresentation } from '@aiden0z/pptx-renderer';
 import { parseTimeline, SlideShow } from './animation.js';
+import { isPdf, openPdf } from './pdf.js';
 import { nextDeck, markPlayed, NetworkError, inPreview } from './zenodo.js';
 
 const ROUND_MS = 6 * 60 * 1000;
@@ -9,7 +10,8 @@ const stage = $('stage');
 const frame = $('frame');
 const slideBox = $('slide');
 
-let viewer, handle, slideShow, slides = [], timelines = [], pos = 0, deck;
+let viewer, pdf, handle, slideShow, slides = [], timelines = [], pos = 0, deck;
+let slideSize = null; // Maße der gezeigten Folie: { width, height }
 let endsAt = 0, ticker, search, wakeLock, audio, hideTimer;
 let turned = null; // null = Gerätelage, sonst 'landscape' oder 'portrait'
 let fill = false;
@@ -47,13 +49,13 @@ function layout() {
   frame.dataset.shape = shape;
   frame.dataset.rotated = rotated;
   $('turn').textContent = shape === 'portrait' ? 'Querformat' : 'Hochformat';
-  if (viewer?.slideWidth) {
-    const sx = w / viewer.slideWidth;
-    const sy = h / viewer.slideHeight;
+  if (slideSize) {
+    const sx = w / slideSize.width;
+    const sy = h / slideSize.height;
     const scale = fill && shape === 'landscape' ? Math.max(sx, sy) : Math.min(sx, sy);
-    slideBox.style.width = `${viewer.slideWidth}px`;
-    slideBox.style.height = `${viewer.slideHeight}px`;
-    slideBox.style.transform = `translate(${(w - viewer.slideWidth * scale) / 2}px, ${(h - viewer.slideHeight * scale) / 2}px) scale(${scale})`;
+    slideBox.style.width = `${slideSize.width}px`;
+    slideBox.style.height = `${slideSize.height}px`;
+    slideBox.style.transform = `translate(${(w - slideSize.width * scale) / 2}px, ${(h - slideSize.height * scale) / 2}px) scale(${scale})`;
   }
 }
 
@@ -136,6 +138,7 @@ function startTimer() {
 /* ---------- Folien ---------- */
 // `built`: Folie gleich im Endzustand zeigen (beim Zurückblättern).
 function render(index, built = false) {
+  if (pdf) return renderPage(index);
   const box = document.createElement('div');
   const next = viewer.renderSlideToContainer(slides[index], box);
   if (!next) throw new Error('Folie nicht darstellbar');
@@ -146,21 +149,42 @@ function render(index, built = false) {
   slideShow = new SlideShow(box, timelines[index], viewer.slideWidth, viewer.slideHeight);
   if (built) slideShow.jumpToEnd();
   else slideShow.begin();
+  setPosition(index);
+}
+function setPosition(index) {
   pos = index;
   $('count').textContent = `${pos + 1} / ${slides.length}`;
   updateButtons();
 }
+// PDF-Seiten entstehen nebenbei. Wer schnell weiterblättert, bekommt nur die zuletzt gewählte Seite.
+async function renderPage(index) {
+  const source = pdf;
+  setPosition(index);
+  let result;
+  try {
+    result = await source.page(index);
+  } catch (e) {
+    if (source !== pdf || index !== pos) return; // inzwischen weitergeblättert oder beendet
+    throw e;
+  }
+  if (source !== pdf || index !== pos) return;
+  const { canvas, width, height } = result;
+  slideSize = { width, height };
+  slideBox.replaceChildren(canvas);
+  layout();
+}
 function updateButtons() {
-  $('prev').disabled = pos === 0 && !slideShow.canUndo;
-  $('next').disabled = pos === slides.length - 1 && !slideShow.canPlay;
+  $('prev').disabled = pos === 0 && !slideShow?.canUndo;
+  $('next').disabled = pos === slides.length - 1 && !slideShow?.canPlay;
 }
 function go(step) {
   if (document.body.dataset.screen !== 'play') return;
   const target = pos + step;
-  if (step > 0 ? slideShow.play() : slideShow.undo()) updateButtons();
+  if (step > 0 ? slideShow?.play() : slideShow?.undo()) updateButtons();
   else if (target >= 0 && target < slides.length) {
+    // Eine einzelne defekte Folie soll die Runde nicht beenden.
     try {
-      render(target, step < 0);
+      render(target, step < 0)?.catch((e) => console.error(e));
     } catch (e) {
       console.error(e);
     }
@@ -171,15 +195,22 @@ function closeDeck() {
   slideShow?.finish();
   handle?.dispose();
   viewer?.destroy();
-  handle = viewer = slideShow = null;
+  pdf?.destroy();
+  handle = viewer = pdf = slideShow = slideSize = null;
   slideBox.replaceChildren();
 }
 async function openDeck(candidate) {
   closeDeck();
+  if (isPdf(candidate.buffer)) {
+    pdf = await openPdf(candidate.buffer);
+    slides = [...Array(pdf.count).keys()];
+    return render(0);
+  }
   const files = await parseZipLazyMedia(candidate.buffer, RECOMMENDED_ZIP_LIMITS);
   const presentation = buildPresentation(files, { lazySlides: true });
   viewer = new PptxViewer(document.createElement('div'), { externalMedia: 'block', pdfjs: false });
   viewer.load(presentation);
+  slideSize = { width: viewer.slideWidth, height: viewer.slideHeight };
   const visible = presentation.slides.filter((s) => !s.hidden);
   timelines = visible.map((s) => parseTimeline(files.slides.get(s.slidePath)));
   slides = presentation.slides.map((s, i) => (s.hidden ? -1 : i)).filter((i) => i >= 0);
@@ -196,12 +227,12 @@ function credit(d) {
 // Vorschaufenster (z. B. in Chat-Apps) verbieten oft jeden Internetzugriff.
 let blocked = false;
 document.addEventListener('securitypolicyviolation', (e) => {
-  if (e.blockedURI.startsWith('https://zenodo.org')) blocked = true;
+  if (/^https:\/\/(zenodo|upload\.wikimedia)\.org/.test(e.blockedURI)) blocked = true;
 });
 function explain(e) {
   if (blocked || inPreview) return 'Dieses Vorschaufenster lässt die Online-Suche nicht zu. Lade die Datei über das Pfeil-Symbol herunter und öffne sie in Safari oder Chrome.';
   if (navigator.onLine === false) return 'Du bist offline. Die App braucht Internet für die Suche.';
-  if (e instanceof NetworkError) return `Zenodo ist gerade nicht erreichbar. Prüfe deine Internetverbindung oder versuch es gleich noch einmal. (${e.message})`;
+  if (e instanceof NetworkError) return `${e.source} ist gerade nicht erreichbar. Prüfe deine Internetverbindung oder versuch es gleich noch einmal. (${e.message})`;
   return e.message;
 }
 

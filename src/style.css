@@ -27,6 +27,7 @@ body[data-screen=error] [data-for=error],body[data-screen=over] [data-for=over]{
 #show{display:none;position:absolute;inset:0;background:#000}
 body[data-screen=play] #show,body[data-screen=over] #show{display:block}
 #slide{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff;color:#000;font:16px/1.2 Arial,sans-serif}
+#slide>canvas{display:block;width:100%;height:100%}
 #touch{position:absolute;inset:0;cursor:pointer}
 #top,#bottom{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;pointer-events:none}
 #top>*,#bottom>*,.group>*{pointer-events:auto}
