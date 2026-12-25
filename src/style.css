@@ -25,7 +25,7 @@ h1,h2{margin:0;font:400 min(11cqw,64px)/1 var(--fat)}
 .actions p{max-width:31ch}
 #hint{font-size:15px}
 body[data-screen=start] [data-for=start],body[data-screen=loading] [data-for=loading],
-body[data-screen=error] [data-for=error],body[data-screen=over] [data-for=over]{display:flex}
+body[data-screen=ready] [data-for=ready],body[data-screen=error] [data-for=error],body[data-screen=over] [data-for=over]{display:flex}
 
 /* Startbild */
 #title{position:relative;font-size:min(15.6cqw,31cqh);line-height:.94;white-space:nowrap;margin-top:3cqh}
@@ -45,6 +45,7 @@ body[data-screen=error] [data-for=error],body[data-screen=over] [data-for=over]{
 @keyframes j{from{transform:translateY(30%)}to{transform:translateY(-50%)}}
 [data-for=loading] h2{font-size:min(34px,8cqw)}
 #status{min-height:2.8em}
+#begin{font-size:44px;min-height:104px;padding:0 64px;margin:2cqh 0}
 
 /* Vortrag */
 #show{display:none;position:absolute;inset:0;background:#000}

@@ -158,7 +158,7 @@ function render(index, built = false) {
   slideBox.replaceChildren(box);
   slideShow = new SlideShow(box, timelines[index], viewer.slideWidth, viewer.slideHeight);
   if (built) slideShow.jumpToEnd();
-  else slideShow.begin();
+  else if (document.body.dataset.screen === 'play') slideShow.begin(); // vorher wartet die Folie auf „Start“
   setPosition(index);
 }
 function setPosition(index) {
@@ -282,18 +282,28 @@ async function newRound() {
     deck.buffer = null;
     if (signal.aborted) return closeDeck();
     credit(deck);
-    setReview(false);
-    show('play');
-    layout();
-    startTimer();
+    show('ready');
+    $('begin').focus({ preventScroll: true });
     keepAwake();
-    wake();
   } catch (e) {
     if (signal.aborted) return;
     console.error(e);
     $('error').textContent = explain(e);
     show('error');
   }
+}
+// Erst dieser Klick zeigt die erste Folie und startet die Uhr.
+function beginRound() {
+  if (document.body.dataset.screen !== 'ready') return;
+  unlockAudio();
+  enterFullscreen();
+  setReview(false);
+  show('play');
+  layout();
+  slideShow?.begin();
+  updateButtons();
+  startTimer();
+  wake();
 }
 function quit() {
   search?.abort();
@@ -358,7 +368,9 @@ $('fill').onclick = () => {
 };
 $('full').onclick = () => { isFullscreen() ? leaveFullscreen() : enterFullscreen(); wake(); };
 $('quit').onclick = quit;
+$('begin').onclick = beginRound;
 $('cancel').onclick = quit;
+$('cancel2').onclick = quit;
 for (const id of ['go', 'again', 'retry']) $(id).onclick = newRound;
 $('rest').onclick = reviewRest;
 $('home').onclick = quit;
@@ -382,7 +394,7 @@ for (const ev of ['fullscreenchange', 'webkitfullscreenchange'])
     layout();
   });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && document.body.dataset.screen === 'play') keepAwake();
+  if (document.visibilityState === 'visible' && ['ready', 'play'].includes(document.body.dataset.screen)) keepAwake();
 });
 new ResizeObserver(layout).observe(stage);
 
