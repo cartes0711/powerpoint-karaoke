@@ -29,7 +29,8 @@ const plugin = { name: 'karaoke', setup(b) {
 const opts = { plugins: [plugin], entryPoints: ['src/app.js'], bundle: true, minify: true, format: 'iife', target: 'safari16', charset: 'utf8',
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': '"about:blank"' }, external: ['pdfjs-dist'], write: false, legalComments: 'none' };
 const js = (await build(opts)).outputFiles[0].text.replaceAll('</script', '<\\/script');
-const css = readFileSync('src/style.css', 'utf8');
+// Schriften stecken im Stylesheet, damit die App ohne fremde Server und als Einzeldatei gleich aussieht.
+const css = readFileSync('src/style.css', 'utf8').replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, f) => `url(data:font/woff2;base64,${readFileSync('src/fonts/' + f, 'base64')})`);
 const html = readFileSync('src/index.html', 'utf8');
 const fillIn = (map) => Object.entries(map).reduce((h, [k, v]) => h.replace(k, () => v), html);
 for (const d of ['dist', 'dist-einzeldatei']) { rmSync(join(OUT, d), { recursive: true, force: true }); mkdirSync(join(OUT, d), { recursive: true }); }

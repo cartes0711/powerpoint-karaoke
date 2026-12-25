@@ -44,6 +44,8 @@ function layout() {
   frame.style.height = `${h}px`;
   frame.style.transform = rotated ? `translate(${width}px, 0) rotate(90deg)` : 'none';
   const shape = w >= h ? 'landscape' : 'portrait';
+  let bottom = h / 2; // Unterkante der Folie: Hochkant sitzt dort das Zeitband.
+  let slideTop = h / 2;
   frame.dataset.shape = shape;
   frame.dataset.rotated = rotated;
   $('turn').textContent = shape === 'portrait' ? 'Querformat' : 'Hochformat';
@@ -53,8 +55,12 @@ function layout() {
     const scale = fill && shape === 'landscape' ? Math.max(sx, sy) : Math.min(sx, sy);
     slideBox.style.width = `${viewer.slideWidth}px`;
     slideBox.style.height = `${viewer.slideHeight}px`;
+    slideTop = (h - viewer.slideHeight * scale) / 2;
+    bottom = h - slideTop;
     slideBox.style.transform = `translate(${(w - viewer.slideWidth * scale) / 2}px, ${(h - viewer.slideHeight * scale) / 2}px) scale(${scale})`;
   }
+  frame.style.setProperty('--slide-top', `${slideTop}px`);
+  frame.style.setProperty('--slide-bottom', `${bottom}px`);
 }
 
 async function toggleTurn() {
@@ -116,8 +122,11 @@ async function keepAwake() {
 function tick() {
   const left = Math.max(0, endsAt - Date.now());
   const s = Math.ceil(left / 1000);
-  $('timer').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  $('timer').classList.toggle('urgent', s <= 30);
+  $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  $('band').classList.toggle('urgent', s <= 30);
+  const done = 1 - left / ROUND_MS;
+  $('band').style.setProperty('--done', done);
+  $('band').classList.toggle('late', done > 0.7); // Uhr wechselt auf die linke Seite des Balls
   if (left === 0) {
     clearInterval(ticker);
     gong();
@@ -251,6 +260,30 @@ function quit() {
   leaveFullscreen();
   show('start');
 }
+
+/* ---------- Startbild: Ball hüpft über die Silben ---------- */
+const syllables = [...document.querySelectorAll('#title span')];
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function dance(t) {
+  requestAnimationFrame(dance);
+  if (document.body.dataset.screen !== 'start') return;
+  const n = syllables.length;
+  const beat = calm.matches ? n : (t / 560) % (n + 3); // drei Schläge Pause am Ende
+  const i = Math.min(n - 1, Math.floor(beat));
+  const f = beat >= n ? 1 : beat - i;
+  syllables.forEach((s, j) => (s.style.backgroundPosition = `${j < i ? 0 : j > i ? 100 : 100 - f * 100}% 0`));
+  const box = frame.getBoundingClientRect();
+  const over = (s) => {
+    const r = s.getBoundingClientRect();
+    return [r.left - box.left + r.width / 2, r.top - box.top];
+  };
+  const [x, y] = over(syllables[i]);
+  const [nx, ny] = over(syllables[Math.min(n - 1, i + 1)]);
+  const size = $('ball').offsetWidth;
+  const hop = beat >= n ? 0 : Math.sin(f * Math.PI) * size;
+  $('ball').style.transform = `translate(${x + (nx - x) * f - size / 2}px, ${Math.max(4, y + (ny - y) * f - size * 0.55 - hop)}px)`;
+}
+requestAnimationFrame(dance);
 
 /* ---------- Bedienung ---------- */
 function wake() {

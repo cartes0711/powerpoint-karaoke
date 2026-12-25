@@ -38,3 +38,8 @@ Copyright © Ecma International. The repository copy is preserved unchanged. The
 and copyright policy apply to material copied or mechanically derived from the standard.
 Independently authored renderer and evaluation code remains licensed under this project's
 Apache-2.0 license.
+
+## Schriften
+
+Bagel Fat One und Figtree, als Teilmengen eingebettet, stehen unter der SIL Open Font License 1.1.
+Lizenztext und Urhebervermerke: [`OFL.txt`](OFL.txt)
