@@ -133,6 +133,7 @@ function tick() {
     clearInterval(ticker);
     gong();
     wakeLock?.release?.();
+    $('rest').hidden = $('next').disabled; // schon auf der letzten Folie
     show('over');
     $('again').focus({ preventScroll: true });
   }
@@ -198,6 +199,18 @@ function go(step) {
       console.error(e);
     }
   }
+  wake();
+}
+// Nach Ablauf der Zeit: ohne Uhr weiterblättern, bis jemand auf „Ende“ tippt.
+function setReview(on) {
+  frame.classList.toggle('review', on);
+  $('quit').textContent = on ? 'Ende' : 'Beenden';
+}
+function reviewRest() {
+  setReview(true);
+  show('play');
+  layout();
+  keepAwake();
   wake();
 }
 function closeDeck() {
@@ -269,6 +282,7 @@ async function newRound() {
     deck.buffer = null;
     if (signal.aborted) return closeDeck();
     credit(deck);
+    setReview(false);
     show('play');
     layout();
     startTimer();
@@ -346,6 +360,7 @@ $('full').onclick = () => { isFullscreen() ? leaveFullscreen() : enterFullscreen
 $('quit').onclick = quit;
 $('cancel').onclick = quit;
 for (const id of ['go', 'again', 'retry']) $(id).onclick = newRound;
+$('rest').onclick = reviewRest;
 $('home').onclick = quit;
 $('home2').onclick = quit;
 

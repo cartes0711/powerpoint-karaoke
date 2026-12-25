@@ -72,6 +72,10 @@ body[data-screen=play] #show{display:block}
 /* Im Querformat blenden sich die Bedienelemente aus, damit die Folie den ganzen Bildschirm hat. Zeitband und Uhr bleiben. */
 [data-shape=landscape].idle #show button:not(:focus-visible){opacity:0;pointer-events:none}
 [data-shape=landscape].idle #count{opacity:0}
+/* Nach Ablauf der Zeit: keine Uhr mehr, dafür bleibt „Ende“ immer sichtbar. */
+.review #band{display:none}
+.review #quit{background:var(--pink);color:var(--ink)}
+[data-shape=landscape].review.idle #show #quit{opacity:1;pointer-events:auto}
 /* Im Hochformat ist über und unter der Folie Platz: große Uhr oben, Zeitband an der Folie, große Knöpfe unten. */
 [data-shape=portrait] #show{background:var(--blue)}
 [data-shape=portrait] #fill{display:none}
@@ -92,7 +96,7 @@ body[data-screen=play] #show{display:block}
 [data-for=over]{background:var(--pink);color:var(--ink)}
 [data-for=over] h2{position:relative;font-size:min(24cqw,29cqh);line-height:.9}
 #sun{position:absolute;right:6cqw;top:8cqh;width:38cqmin;aspect-ratio:1;border-radius:50%;background:var(--yellow)}
-#again{background:var(--blue);color:#fff}#home{background:#fff;color:var(--ink);min-height:72px}
+#again{background:var(--blue);color:#fff}#rest,#home{background:#fff;color:var(--ink);min-height:72px}
 .credit{font-size:14px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}.credit a{color:inherit}
 [data-for=over] :focus-visible{outline-color:var(--ink)}
 @media(prefers-reduced-motion:reduce){.juggle i{animation:none}#show button,#count{transition:none}}
