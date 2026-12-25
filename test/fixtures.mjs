@@ -32,5 +32,9 @@ const move = `<p:animMotion origin="layout" path="M 0 0 L 0.25 0 E"><p:cBhvr><p:
 const timing = `<p:timing><p:tnLst><p:par><p:cTn nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${click(eff('afterEffect', 'entr', 10, 0, ids[0], null))}${click(eff('clickEffect', 'entr', 2, 8, ids[1], null))}${click(eff('clickEffect', 'entr', 22, 8, ids[2], 0))}${click(eff('clickEffect', 'entr', 1, 0, ids[2], 1))}${click(eff('clickEffect', 'path', 63, 0, ids[1], null, move))}${click(eff('clickEffect', 'exit', 10, 0, ids[1], null))}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
 zip.file('ppt/slides/slide1.xml', x.replace('</p:sld>', timing + '</p:sld>'));
 writeFileSync('test/fx/anim.pptx', await zip.generateAsync({ type: 'nodebuffer' }));
-const share = { bilder: 0.9, anim: 0.6, weg: 0.95, vierdrei: 0.45, logo: 0.35, text: 0.1 };
-writeFileSync('test/fx/auswahl.json', JSON.stringify(Object.entries(share).map(([n, s], i) => ({ url: `https://zenodo.org/api/records/${i}/files/${n}/content`, title: `Titel ${n}`, authors: 'Muster, A.', license: 'cc-by-4.0', page: `https://zenodo.org/records/${i}`, share: s }))));
+// PDF-Foliensatz mit 7 farbigen Querseiten
+{ const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' }); const p = await b.newPage();
+  await p.setContent('<style>@page{size:320mm 180mm;margin:0}body{margin:0}div{height:179.9mm;break-inside:avoid;font:80px sans-serif}</style>' + [...Array(7).keys()].map((i) => `<div style="background:hsl(${i * 50} 90% 50%)">Folie ${i + 1}</div>`).join(''));
+  await p.pdf({ path: 'test/fx/folien.pdf', printBackground: true, preferCSSPageSize: true }); await b.close(); }
+const share = { bilder: 0.9, anim: 0.6, weg: 0.95, vierdrei: 0.45, logo: 0.35, text: 0.1, folien: 0.7 };
+writeFileSync('test/fx/auswahl.json', JSON.stringify(Object.entries(share).map(([n, s], i) => ({ url: n === 'folien' ? 'https://upload.wikimedia.org/wikipedia/commons/a/ab/files/folien.pdf' : `https://zenodo.org/api/records/${i}/files/${n}/content`, title: `Titel ${n}`, authors: 'Muster, A.', license: 'cc-by-4.0', page: `https://zenodo.org/records/${i}`, share: s }))));

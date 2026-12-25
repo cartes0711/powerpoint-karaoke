@@ -4,8 +4,8 @@ import { readFileSync, statSync, existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 mkdirSync('test/shots', { recursive: true });
 const LISTE = JSON.parse(readFileSync('test/fx/auswahl.json'));
-const T = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
-const srv = createServer((q, r) => { if (q.url === '/vorschau') return r.writeHead(200, { 'content-type': 'text/html' }).end('<iframe sandbox="allow-scripts" style="width:900px;height:600px" src="/gesperrt"></iframe>'); if (q.url === '/gesperrt') return r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self' 'unsafe-inline' data: blob:" }).end(readFileSync('test/bau/dist-einzeldatei/powerpoint-karaoke.html')); const f = 'test/bau/dist' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': T[f.split('.').pop()] }); r.end(readFileSync(f)); }).listen(8123);
+const T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+const srv = createServer((q, r) => { if (q.url === '/vorschau') return r.writeHead(200, { 'content-type': 'text/html' }).end('<iframe sandbox="allow-scripts" style="width:900px;height:600px" src="/gesperrt"></iframe>'); if (q.url === '/datei') return r.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync('test/bau/dist-einzeldatei/powerpoint-karaoke.html')); if (q.url === '/gesperrt') return r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self' 'unsafe-inline' data: blob:" }).end(readFileSync('test/bau/dist-einzeldatei/powerpoint-karaoke.html')); const f = 'test/bau/dist' + (q.url.split('?')[0].replace(/\/$/, '/index.html')); if (!existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': T[f.split('.').pop()] }); r.end(readFileSync(f)); }).listen(8123);
 const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
 let ok = 0, bad = 0; const check = (n, c, extra = '') => { c ? ok++ : bad++; console.log(c ? 'ok  ' : 'FAIL', n, c ? '' : extra); };
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
@@ -13,12 +13,13 @@ async function open(names, opt = {}, mode = 'ok') {
   const ctx = await b.newContext(opt); const p = await ctx.newPage(); const errs = [], full = [];
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await p.clock.install();
-  await p.route('https://zenodo.org/**', (r) => { const u = r.request().url();
+  await p.route(/^https:\/\/(zenodo|upload\.wikimedia)\.org\//, (r) => { const u = r.request().url();
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: H });
     if (mode === 'offline') return r.abort(); if (mode === 'wackelt' && !full.wackel) { full.wackel = 1; return r.abort(); }
+    if (mode === 'zenodo-voll' && u.includes('zenodo')) return r.fulfill({ status: 429, headers: H, body: '' });
     if (mode === '429') return r.fulfill({ status: 429, headers: H, body: '' });
     const n = u.match(/files\/(\w+)/)[1]; full.push(n); if (n === 'weg') return r.fulfill({ status: 404, headers: H, body: '' });
-    return r.fulfill({ status: 200, headers: H, body: readFileSync(`test/fx/${n}.pptx`) }); });
+    return r.fulfill({ status: 200, headers: H, body: readFileSync(`test/fx/${n}.${n === 'folien' ? 'pdf' : 'pptx'}`) }); });
   // Alles außer `names` gilt als schon gespielt.
   await p.addInitScript((urls) => localStorage.getItem('karaoke-gespielt') || localStorage.setItem('karaoke-gespielt', JSON.stringify(urls)), LISTE.filter((d) => !names.includes(d.title.slice(6))).map((d) => d.url));
   await p.goto('http://localhost:8123/'); return { p, errs, full, ctx };
@@ -62,6 +63,17 @@ try {
 // Nachbau des Claude-Vorschaufensters: fetch läuft über postMessage, ein AbortSignal lässt sich dabei nicht übertragen.
 for (const antwort of [true, false]) { const { p } = await open(['bilder', 'text']); await p.addInitScript((antwort) => { const echt = window.fetch.bind(window); window.fetch = async (u, o) => { structuredClone([u, o]); if (!antwort) throw new Error('Host not allowed'); return echt(u, o); }; }, antwort); await p.reload(); await start(p); const m = await p.textContent('#error');
   if (antwort) check('Claude-Vorschau mit Netz: Runde startet', await scr(p) === 'play', m); else check('Claude-Vorschau ohne Netz: Anleitung', /Vorschau/.test(m) && /Safari oder Chrome/.test(m), m); }
+// PDF: Webfassung und Einzeldatei
+for (const datei of [false, true]) { const name = datei ? 'PDF in Einzeldatei' : 'PDF'; const { p, errs } = await open(['folien'], V.iphoneQ); if (datei) await p.goto('http://localhost:8123/datei'); await start(p);
+  const farbe = () => p.evaluate(() => { const c = document.querySelector('#slide canvas'); return c && [...c.getContext('2d').getImageData(c.width / 2, c.height * .8, 1, 1).data].slice(0, 3).join(); });
+  const farbeWird = async (f) => { for (let i = 0; i < 40 && await farbe() !== f; i++) await p.waitForTimeout(50); return farbe(); };
+  const erste = await farbe(); check(`${name}: erste Folie`, await scr(p) === 'play' && /^24\d,1\d,1\d$/.test(erste), [await p.textContent('#error'), erste, errs.join('|')]); check(`${name}: Zähler`, await p.textContent('#count') === '1 / 7'); check(`${name}: volle Höhe`, (await rect(p))[3] === 390, await rect(p));
+  await p.touchscreen.tap(400, 200); await p.waitForTimeout(400); const zweite = await farbe(); check(`${name}: Tippen zeigt nächste Folie`, zweite !== erste && await p.textContent('#count') === '2 / 7', zweite);
+  for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(600); const letzte = await farbe(); check(`${name}: schnelles Blättern endet richtig`, await p.textContent('#count') === '7 / 7' && letzte !== zweite && letzte !== erste, letzte); check(`${name}: Ende gesperrt`, await p.isDisabled('#next'));
+  for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowLeft'); check(`${name}: zurück zur ersten`, await farbeWird(erste) === erste); if (!datei) await p.screenshot({ path: 'test/shots/pdf.png' });
+  check(`${name}: nie leere Fläche beim schnellen Blättern`, await p.evaluate(async () => { let ok = true; for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) { dispatchEvent(new KeyboardEvent('keydown', { key: k })); for (let i = 0; i < 5; i++) { await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); ok &&= document.querySelector('#slide>canvas').width > 0; } } return ok; }));
+  await p.click('#quit'); check(`${name}: Beenden`, await scr(p) === 'start'); check(`${name}: keine Fehler`, !errs.length, errs.join('|')); }
+{ const { p } = await open(['weg', 'bilder', 'folien'], V.pc, 'zenodo-voll'); for (let i = 0; i < 4; i++) { await start(p); check(`Zenodo überlastet: Wikimedia springt ein (${i + 1})`, await scr(p) === 'play' && await p.textContent('#source') === 'Titel folien', await p.textContent('#error')); await p.evaluate(() => { const k = 'karaoke-gespielt'; localStorage.setItem(k, JSON.stringify(JSON.parse(localStorage.getItem(k)).filter((u) => !u.includes('wikimedia')))); }); await p.click('#quit'); } }
 { const { p } = await open(['bilder'], V.pc, '429'); await start(p); check('Limit-Meldung', /zu viele/.test(await p.textContent('#error'))); }
 } catch (e) { bad++; console.log(e); }
 console.log(ok, 'ok', bad, 'Fehler'); await b.close(); srv.close();
