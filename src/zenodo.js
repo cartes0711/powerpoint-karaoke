@@ -2,7 +2,7 @@
 // Die Liste (auswahl.json) erzeugen die Werkzeuge in tools/, siehe README.
 import LIST from 'auswahl';
 
-const STEPS = [0.5, 0.4, 0.3]; // gewünschter Bildanteil; die nächste Stufe erst, wenn alles gespielt ist
+const STEPS = [0.4, 0.3, 0.2, 0]; // Anteil echter Bilder; die nächste Stufe erst, wenn alles gespielt ist
 const PLAYED = 'karaoke-gespielt';
 
 let memory = []; // falls der Browser keinen Speicher erlaubt
@@ -23,16 +23,10 @@ function remember(urls) {
 }
 export const markPlayed = (deck) => remember([...new Set([...played(), deck.url])]);
 
-const groupOf = (d) => (/\.pdf(\/|$)/i.test(d.url) ? new URL(d.url).hostname : 'pptx');
-
 export function choose(list, skip, random = Math.random) {
   for (const min of STEPS) {
     const open = list.filter((d) => d.share >= min && !skip.has(d.url));
-    if (!open.length) continue;
-    // Erst die Gruppe auslosen, dann die Datei: Sonst gingen die wenigen PowerPoints mit Animationen in den vielen PDFs unter.
-    const groups = [...new Set(open.map(groupOf))].map((g) => open.filter((d) => groupOf(d) === g));
-    const group = groups[Math.floor(random() * groups.length)];
-    return group[Math.floor(random() * group.length)];
+    if (open.length) return open[Math.floor(random() * open.length)];
   }
   return null;
 }

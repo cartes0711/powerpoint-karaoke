@@ -1,20 +1,24 @@
-// Ergänzt auswahl.json um gemessene PDF-Foliensätze: node tools/liste.mjs <zenodo-pdf.json> <commons-pdf.json>
-// Vorhandene PDF-Einträge werden ersetzt, PowerPoint-Einträge bleiben.
+// Baut auswahl.json aus gemessenen und von Hand geprüften Foliensätzen:
+//   node tools/liste.mjs <fotos.json> [fotos.json …]     (Ausgabe von tools/fotos.py)
+// Aufgenommen wird nur, was in tools/geprueft.txt steht. share ist der Flächenanteil echter Bilder.
 import { readFileSync, writeFileSync } from 'node:fs';
-const MIN_SHARE = 0.4;
-const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
 const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-const list = read('auswahl.json').filter((d) => !/\.pdf(\/|$)/i.test(d.url));
+const isPdf = (d) => /\.pdf(\/|$)/i.test(d.url);
+const checked = new Set(readFileSync(new URL('geprueft.txt', import.meta.url), 'utf8').split('\n').filter(Boolean));
+const found = process.argv.slice(2).flatMap((f) => JSON.parse(readFileSync(f, 'utf8'))).filter((d) => checked.has(d.url));
 // Aus demselben Datensatz und unter demselben Titel nur eine Datei, PowerPoint hat Vorrang.
-const pages = new Set(list.map((d) => d.page));
-const titles = new Set(list.map((d) => plain(d.title)));
-for (const d of process.argv.slice(2).flatMap(read).sort((a, b) => b.share - a.share)) {
-  if (d.share < MIN_SHARE || pages.has(d.page) || titles.has(plain(d.title))) continue;
+found.sort((a, b) => isPdf(a) - isPdf(b) || b.photo - a.photo);
+const pages = new Set();
+const titles = new Set();
+const list = [];
+for (const d of found) {
+  if (pages.has(d.page) || titles.has(plain(d.title))) continue;
   pages.add(d.page);
   titles.add(plain(d.title));
-  list.push(Object.fromEntries(['url', 'title', 'authors', 'license', 'page', 'share'].map((k) => [k, d[k]])));
+  const { url, title, authors, license, page, photo } = d;
+  list.push({ url, title, authors, license, page, share: Math.round(photo * 100) / 100 });
 }
 list.sort((a, b) => b.share - a.share);
 writeFileSync('auswahl.json', '[\n' + list.map((d) => JSON.stringify(d)).join(',\n') + '\n]\n');
-const count = (test) => `${list.filter(test).length} (ab 50 %: ${list.filter((d) => test(d) && d.share >= 0.5).length})`;
-console.log('PowerPoint', count((d) => !/\.pdf/i.test(d.url)), '| Zenodo-PDF', count((d) => /zenodo.*\.pdf/i.test(d.url)), '| Commons', count((d) => /wikimedia/.test(d.url)), '| gesamt', count(() => true));
+const from = (min) => list.filter((d) => d.share >= min).length;
+console.log(`${list.length} Foliensätze, ${list.filter((d) => !isPdf(d)).length} PowerPoint | ab 40 %: ${from(0.4)}, ab 30 %: ${from(0.3)}, ab 20 %: ${from(0.2)}`);

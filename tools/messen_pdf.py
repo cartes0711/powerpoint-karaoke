@@ -21,7 +21,7 @@ FOREIGN = set('the and of to is are for with on by from this that we our as be i
 
 def fetch(url, path):
     if not os.path.exists(path):
-        subprocess.run(['curl', '-sSfL', '--retry', '6', '--retry-delay', '20', '-m', '180', '-A', 'KaraokeFolienliste/1.0', '-o', path + '.teil', url], check=True, capture_output=True)
+        subprocess.run(['curl', '-sSfL', '--retry', '8', '--retry-delay', '30', '-m', '180', '-A', 'KaraokeFolienliste/1.0', '-o', path + '.teil', url], check=True, capture_output=True)
         os.replace(path + '.teil', path)
 
 
@@ -80,23 +80,37 @@ def work(d):
     return result
 
 
+DEUTSCH = '(language:deu OR (NOT language:* AND (title:(und OR der OR die OR für OR im OR zur OR mit OR das OR von OR eine OR ein) OR description:(und AND der AND die))))'
+QUERIES = [
+    f'resource_type.type:presentation AND {DEUTSCH}',
+    f'resource_type.type:(lesson OR other OR video OR image) AND {DEUTSCH}',
+    'NOT resource_type.type:(presentation OR lesson OR other OR video OR image) AND language:deu AND (title:(Folien OR Vortrag OR Präsentation OR Workshop) OR keywords:(Folien OR Vortrag OR Präsentation))',
+]
+
+
 def zenodo():
-    page = last = 1
-    while page <= last:
-        q = urllib.parse.urlencode({'q': 'resource_type.type:presentation AND language:deu', 'file_type': 'pdf', 'size': 25, 'page': page, 'sort': 'oldest'})
-        path = f'{CACHE}/liste-{page}'
-        fetch('https://zenodo.org/api/records?' + q, path)
-        j = json.load(open(path))
-        last = -(-j['hits']['total'] // 25)
-        for r in j['hits']['hits']:
-            m = r['metadata']
-            lic = m.get('license', {}).get('id', '')
-            if m.get('access_right') != 'open' or not FREE.match(lic):
-                continue
-            for f in r['files']:
-                if f['key'].lower().endswith('.pdf') and MIN_BYTES <= f['size'] <= MAX_BYTES:
-                    yield {'url': f['links']['self'], 'title': m['title'], 'authors': '; '.join(c['name'] for c in m.get('creators', [])), 'license': lic, 'page': f"https://zenodo.org/records/{r['id']}", 'size': f['size']}
-        page += 1
+    seen = set()
+    for query in QUERIES:
+        page = last = 1
+        while page <= last:
+            q = urllib.parse.urlencode({'q': query, 'file_type': 'pdf', 'size': 25, 'page': page, 'sort': 'oldest'})
+            path = f'{CACHE}/liste-{hashlib.sha1(q.encode()).hexdigest()}'
+            if not os.path.exists(path):
+                fetch('https://zenodo.org/api/records?' + q, path)
+                time.sleep(3)  # Zenodo begrenzt Suchanfragen
+            j = json.load(open(path))
+            last = -(-j['hits']['total'] // 25)
+            for r in j['hits']['hits']:
+                m = r['metadata']
+                lic = m.get('license', {}).get('id', '')
+                if m.get('access_right') != 'open' or not FREE.match(lic):
+                    continue
+                for f in r['files']:
+                    url = f['links']['self']
+                    if f['key'].lower().endswith('.pdf') and MIN_BYTES <= f['size'] <= MAX_BYTES and url not in seen:
+                        seen.add(url)
+                        yield {'url': url, 'title': m['title'], 'authors': '; '.join(c['name'] for c in m.get('creators', [])), 'license': lic, 'page': f"https://zenodo.org/records/{r['id']}", 'size': f['size']}
+            page += 1
 
 
 if __name__ == '__main__':
